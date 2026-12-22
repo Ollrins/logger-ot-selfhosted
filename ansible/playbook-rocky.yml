@@ -1,0 +1,103 @@
+---
+- name: Подготовка нод Kubernetes
+  hosts: k8s_cluster:monitoring
+  become: true
+  vars:
+    kubernetes_version: "1.29"
+  tasks:
+    - name: Отключаем swap
+      command: swapoff -a
+      changed_when: false
+
+    - name: Модули ядра после перезагрузки
+      copy:
+        dest: /etc/modules-load.d/k8s.conf
+        content: "overlay\nbr_netfilter\n"
+
+    - name: Загружаем модули ядра
+      modprobe:
+        name: "{{ item }}"
+        state: present
+      loop: [overlay, br_netfilter]
+
+    - name: Настраиваем sysctl
+      sysctl:
+        name: "{{ item }}"
+        value: "1"
+        state: present
+        reload: true
+      loop:
+        - net.bridge.bridge-nf-call-iptables
+        - net.bridge.bridge-nf-call-ip6tables
+        - net.ipv4.ip_forward
+
+    - name: Репозиторий Docker
+      command: dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo
+      args:
+        creates: /etc/yum.repos.d/docker-ce.repo
+
+    - name: Репозиторий Kubernetes
+      yum_repository:
+        name: kubernetes
+        description: Kubernetes Repository
+        baseurl: "https://pkgs.k8s.io/core:/stable:/v{{ kubernetes_version }}/rpm/"
+        gpgkey: "https://pkgs.k8s.io/core:/stable:/v{{ kubernetes_version }}/rpm/repodata/repomd.xml.key"
+        gpgcheck: true
+
+    - name: Устанавливаем пакеты
+      dnf:
+        name: [containerd.io, kubelet, kubeadm, kubectl, iproute-tc, conntrack]
+        state: present
+
+    - name: Конфиг containerd с SystemdCgroup
+      shell: |
+        grep -q 'SystemdCgroup = true' /etc/containerd/config.toml && exit 0
+        containerd config default > /etc/containerd/config.toml
+        sed -i 's/SystemdCgroup = false/SystemdCgroup = true/' /etc/containerd/config.toml
+        echo CHANGED
+      register: containerd_cfg
+      changed_when: "'CHANGED' in containerd_cfg.stdout"
+
+    - name: Перезапускаем containerd при изменении
+      systemd:
+        name: containerd
+        state: restarted
+      when: containerd_cfg.changed
+
+    - name: Включаем сервисы
+      systemd:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+        daemon_reload: true
+      loop: [containerd, kubelet]
+
+- name: Инициализация master
+  hosts: masters
+  become: true
+  tasks:
+    - name: kubeadm init
+      command: kubeadm init --pod-network-cidr=10.244.0.0/16 --ignore-preflight-errors=NumCPU,Mem,SystemVerification
+      args:
+        creates: /etc/kubernetes/admin.conf
+
+- name: Присоединение нод
+  hosts: workers:monitoring
+  become: true
+  tasks:
+    - name: Проверяем, присоединена ли нода
+      stat:
+        path: /etc/kubernetes/kubelet.conf
+      register: node_joined
+
+    - name: Получаем команду join
+      command: kubeadm token create --ttl 15m --print-join-command
+      delegate_to: "{{ groups['masters'][0] }}"
+      register: join_cmd
+      when: not node_joined.stat.exists
+      no_log: true
+
+    - name: Join
+      command: "{{ join_cmd.stdout }}"
+      when: not node_joined.stat.exists
+      no_log: true

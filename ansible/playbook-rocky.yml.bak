@@ -1,0 +1,134 @@
+---
+- name: Подготовка всех нод к Kubernetes
+  hosts: all
+  become: yes
+  vars:
+    kubernetes_version: "1.29"
+  tasks:
+    - name: Отключаем swap
+      command: swapoff -a
+      changed_when: false
+
+    - name: Загружаем необходимые модули ядра
+      modprobe:
+        name: "{{ item }}"
+        state: present
+      loop:
+        - overlay
+        - br_netfilter
+
+    - name: Настраиваем sysctl для Kubernetes
+      sysctl:
+        name: "{{ item.key }}"
+        value: "{{ item.value }}"
+        state: present
+        reload: yes
+      loop:
+        - { key: 'net.bridge.bridge-nf-call-iptables', value: '1' }
+        - { key: 'net.bridge.bridge-nf-call-ip6tables', value: '1' }
+        - { key: 'net.ipv4.ip_forward', value: '1' }
+
+    - name: Добавляем репозиторий Docker (для containerd.io)
+      command: dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo
+      ignore_errors: yes
+
+    - name: Устанавливаем containerd.io из репозитория Docker
+      dnf:
+        name: containerd.io
+        state: present
+        disable_gpg_check: no
+
+    - name: Добавляем репозиторий Kubernetes (v1.29)
+      yum_repository:
+        name: kubernetes
+        description: Kubernetes Repository
+        baseurl: https://pkgs.k8s.io/core:/stable:/v{{ kubernetes_version }}/rpm/
+        enabled: yes
+        gpgcheck: yes
+        gpgkey: https://pkgs.k8s.io/core:/stable:/v{{ kubernetes_version }}/rpm/repodata/repomd.xml.key
+        state: present
+
+    - name: Устанавливаем kubelet, kubeadm, kubectl
+      dnf:
+        name:
+          - kubelet
+          - kubeadm
+          - kubectl
+          - iproute-tc
+          - conntrack
+        state: present
+        disable_gpg_check: no
+
+    - name: Генерируем конфигурацию containerd (принудительно, чтобы обновить настройки)
+      shell: containerd config default > /etc/containerd/config.toml
+      changed_when: true
+
+    - name: Включаем SystemdCgroup = true (критически важно для kubeadm)
+      replace:
+        path: /etc/containerd/config.toml
+        regexp: 'SystemdCgroup = false'
+        replace: 'SystemdCgroup = true'
+
+    - name: Перезапускаем containerd и kubelet для применения нового конфига
+      systemd:
+        name: "{{ item }}"
+        state: restarted
+        enabled: yes
+        daemon_reload: yes
+      loop:
+        - containerd
+        - kubelet
+
+- name: Инициализация Master ноды
+  hosts: masters
+  become: yes
+  tasks:
+    - name: Проверяем, инициализирован ли кластер
+      stat:
+        path: /etc/kubernetes/admin.conf
+      register: k8s_initialized
+
+    - name: Инициализируем кластер (только если еще не инициализирован)
+      command: kubeadm init --pod-network-cidr=10.244.0.0/16 --ignore-preflight-errors=NumCPU,Mem,SystemVerification
+      when: not k8s_initialized.stat.exists
+      register: kubeadm_init
+      failed_when: kubeadm_init.rc != 0
+      command: kubeadm init --pod-network-cidr=10.244.0.0/16 --ignore-preflight-errors=NumCPU,Mem,SystemVerification
+      register: kubeadm_init
+      failed_when: kubeadm_init.rc != 0 and 'cluster-configuration' not in kubeadm_init.stderr
+      changed_when: "'cluster-configuration' not in kubeadm_init.stderr"
+
+    - name: Создаем директорию .kube для root
+      file:
+        path: /root/.kube
+        state: directory
+        mode: '0755'
+
+    - name: Копируем admin.conf
+      copy:
+        src: /etc/kubernetes/admin.conf
+        dest: /root/.kube/config
+        remote_src: yes
+        mode: '0600'
+
+- name: Присоединение Worker и Monitoring нод к кластеру
+  hosts: workers:monitoring
+  become: yes
+  tasks:
+    - name: Получаем команду join с мастера
+      command: kubeadm token create --print-join-command
+      register: join_command
+      delegate_to: "{{ groups['masters'][0] }}"
+      run_once: true
+
+    - name: Проверяем, присоединена ли нода к кластеру
+      stat:
+        path: /etc/kubernetes/kubelet.conf
+      register: node_joined
+
+    - name: Присоединяем ноду к кластеру (только если еще не присоединена)
+      command: "{{ join_command.stdout }}"
+      when: not node_joined.stat.exists
+      register: join_result
+      failed_when: join_result.rc != 0 and 'NodeJoinComplete' not in join_result.stderr
+      changed_when: "'NodeJoinComplete' in join_result.stderr"

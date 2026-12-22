@@ -1,0 +1,72 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-overview
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+data:
+  logger-ot-overview.json: |-
+    {
+      "editable": true,
+      "panels": [
+        {
+          "id": 1, "type": "stat", "title": "Нод Ready",
+          "gridPos": {"h": 4, "w": 6, "x": 0, "y": 0},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "targets": [{"refId": "A", "expr": "sum(kube_node_status_condition{condition=\"Ready\",status=\"true\"})"}]
+        },
+        {
+          "id": 2, "type": "stat", "title": "Подов всего",
+          "gridPos": {"h": 4, "w": 6, "x": 6, "y": 0},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "targets": [{"refId": "A", "expr": "count(kube_pod_info)"}]
+        },
+        {
+          "id": 3, "type": "stat", "title": "Подов Running",
+          "gridPos": {"h": 4, "w": 6, "x": 12, "y": 0},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "targets": [{"refId": "A", "expr": "sum(kube_pod_status_phase{phase=\"Running\"})"}]
+        },
+        {
+          "id": 4, "type": "stat", "title": "Подов не Running",
+          "gridPos": {"h": 4, "w": 6, "x": 18, "y": 0},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "targets": [{"refId": "A", "expr": "sum(kube_pod_status_phase{phase=~\"Pending|Failed|Unknown\"})"}]
+        },
+        {
+          "id": 5, "type": "table", "title": "Поды по namespace",
+          "gridPos": {"h": 8, "w": 12, "x": 0, "y": 4},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "targets": [{"refId": "A", "instant": true, "format": "table", "expr": "count by (namespace, node) (kube_pod_info)"}]
+        },
+        {
+          "id": 6, "type": "timeseries", "title": "CPU по нодам (%)",
+          "gridPos": {"h": 8, "w": 12, "x": 12, "y": 4},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "targets": [{"refId": "A", "expr": "100 - avg by (instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[5m])) * 100"}]
+        },
+        {
+          "id": 7, "type": "logs", "title": "Логи logger-ot",
+          "gridPos": {"h": 10, "w": 24, "x": 0, "y": 12},
+          "datasource": {"type": "loki", "uid": "loki"},
+          "options": {"showTime": true, "wrapLogMessage": true, "sortOrder": "Descending"},
+          "targets": [{"refId": "A", "expr": "{app=\"logger-ot\"}"}]
+        },
+        {
+          "id": 8, "type": "table", "title": "Трассы logger-ot (Jaeger)",
+          "gridPos": {"h": 8, "w": 24, "x": 0, "y": 22},
+          "datasource": {"type": "jaeger", "uid": "jaeger"},
+          "targets": [{"refId": "A", "queryType": "search", "service": "logger-ot", "limit": 20}]
+        }
+      ],
+      "refresh": "30s",
+      "schemaVersion": 38,
+      "style": "dark",
+      "tags": ["logger-ot", "overview"],
+      "time": {"from": "now-1h", "to": "now"},
+      "timezone": "browser",
+      "title": "Logger-OT Overview",
+      "uid": "logger-ot-overview",
+      "version": 1
+    }

@@ -1,0 +1,73 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-logger-ot
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+data:
+  logger-ot-observability.json: |-
+    {
+      "annotations": { "list": [] },
+      "editable": true,
+      "fiscalYearStartMonth": 0,
+      "graphTooltip": 0,
+      "id": null,
+      "links": [],
+      "liveNow": false,
+      "panels": [
+        {
+          "datasource": { "type": "loki", "uid": "loki" },
+          "gridPos": { "h": 12, "w": 24, "x": 0, "y": 0 },
+          "id": 1,
+          "options": {
+            "dedupStrategy": "none",
+            "enableLogDetails": true,
+            "prettifyLogMessage": true,
+            "showCommonLabels": true,
+            "showLabels": true,
+            "showTime": true,
+            "sortOrder": "Descending",
+            "wrapLogMessage": true
+          },
+          "targets": [
+            {
+              "datasource": { "type": "loki", "uid": "loki" },
+              "expr": "{namespace=\"default\", app=\"logger-ot\"}",
+              "refId": "A"
+            }
+          ],
+          "title": "📝 Logger-OT: Логи приложения",
+          "type": "logs"
+        },
+        {
+          "datasource": { "type": "jaeger", "uid": "jaeger" },
+          "gridPos": { "h": 12, "w": 24, "x": 0, "y": 12 },
+          "id": 2,
+          "options": { "showHeader": true },
+          "targets": [
+            {
+              "datasource": { "type": "jaeger", "uid": "jaeger" },
+              "queryType": "search",
+              "service": "logger-ot",
+              "limit": 20,
+              "refId": "A"
+            }
+          ],
+          "title": "🔍 Logger-OT: Трассировки (Jaeger)",
+          "type": "table"
+        }
+      ],
+      "refresh": "30s",
+      "schemaVersion": 38,
+      "style": "dark",
+      "tags": ["logger-ot", "opentelemetry"],
+      "templating": { "list": [] },
+      "time": { "from": "now-1h", "to": "now" },
+      "timepicker": {},
+      "timezone": "browser",
+      "title": "Logger-OT Observability",
+      "uid": "logger-ot-obs",
+      "version": 1,
+      "weekStart": ""
+    }
