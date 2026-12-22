@@ -106,6 +106,11 @@ ADMIN_CIDR=1.2.3.4/32 ./deploy-all.sh
 ```
 http://<INGRESS_IP>/logger
 ```
+<p align="center">
+  <img src="SH/S1.png" alt="Скриншот приложения" width="900"/>
+  <br>
+  <em> Скриншот приложения</em>
+</p>
 
 **Grafana** только через туннель. Оставьте команду запущенной в отдельном терминале:
 
@@ -118,6 +123,11 @@ ssh -N -L 3000:<WORKER1_PRIV>:31089 bastion
 ```bash
 cat ~/.config/logger-ot/grafana.pass; echo
 ```
+<p align="center">
+  <img src="SH/S2.png" alt="Скриншот дашборда Grafana" width="900"/>
+  <br>
+  <em> Скриншот дашборда Grafana</em>
+</p>
 
 **Prometheus и Loki** тоже через туннель:
 
